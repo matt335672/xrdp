@@ -1666,9 +1666,9 @@ process_server_paint_rect_shmfd(struct mod *amod, struct stream *s)
     int top;
     int width;
     int height;
-    int rv;
-    int16_t *ldrects;
-    int16_t *lcrects;
+    int rv = 1;
+    int16_t *ldrects = NULL;
+    int16_t *lcrects = NULL;
     char *bmpdata;
     int fd;
     int recv_bytes;
@@ -1679,24 +1679,21 @@ process_server_paint_rect_shmfd(struct mod *amod, struct stream *s)
 
     if (!s_check_rem_and_log(s, 2, "server_paint_rect_shmfd"))
     {
-        return 1;
+        goto end;
     }
     in_uint16_le(s, num_drects); /* dirty pixels */
     ldrects = read_rects(s, num_drects, "server_paint_rect_shmfd");
     if (ldrects == NULL ||
             !s_check_rem_and_log(s, 2, "server_paint_rect_shmfd"))
     {
-        g_free(ldrects);
-        return 1;
+        goto end;
     }
     in_uint16_le(s, num_crects); /* copied pixels */
     lcrects = read_rects(s, num_crects, "server_paint_rect_shmfd");
     if (lcrects == NULL ||
             !s_check_rem_and_log(s, 24, "server_paint_rect_shmfd"))
     {
-        g_free(ldrects);
-        g_free(lcrects);
-        return 1;
+        goto end;
     }
     in_uint32_le(s, flags);
     in_uint32_le(s, frame_id);
@@ -1711,25 +1708,35 @@ process_server_paint_rect_shmfd(struct mod *amod, struct stream *s)
     /* As above: compute the image bytes per pixel from the session
      * depth; the hardcoded 4 B/px here rejected 8/15/16bpp sessions
      * outright. */
-    if (shmem_bytes <= 0 ||
-            !image_fits(shmem_offset, width, height, bitmap_Bpp(amod->bpp),
-                        shmem_bytes) ||
-            !rects_in_image(num_drects, ldrects, width, height) ||
-            !rects_in_image(num_crects, lcrects, width, height))
+    if (shmem_bytes <= 0)
     {
-        LOG(LOG_LEVEL_ERROR, "server_paint_rect_shmfd: bad geometry");
-        g_free(ldrects);
-        g_free(lcrects);
-        return 1;
+        LOG(LOG_LEVEL_ERROR, "server_paint_rect_shmfd: bad geometry(1)");
+        goto end;
+    }
+
+    if (!image_fits(shmem_offset, width, height, bitmap_Bpp(amod->bpp),
+                    shmem_bytes))
+    {
+        LOG(LOG_LEVEL_ERROR, "server_paint_rect_shmfd: bad geometry(2)");
+        goto end;
+    }
+
+    if (!rects_in_image(num_drects, ldrects, width, height))
+    {
+        LOG(LOG_LEVEL_ERROR, "server_paint_rect_shmfd: bad geometry(3)");
+        goto end;
+    }
+
+    if (!rects_in_image(num_crects, lcrects, width, height))
+    {
+        LOG(LOG_LEVEL_ERROR, "server_paint_rect_shmfd: bad geometry(4)");
+        goto end;
     }
 
     if (g_tcp_can_recv(amod->trans->sck, 5000) == 0)
     {
-        g_free(ldrects);
-        g_free(lcrects);
-        return 1;
+        goto end;
     }
-    rv = 1;
     recv_bytes = g_sck_recv_fd_set(amod->trans->sck, msg, 4, &fd, 1, &num_fds);
     LOG_DEVEL(LOG_LEVEL_DEBUG, "process_server_paint_rect_shmfd: "
               "g_sck_recv_fd_set rv %d fd %d", recv_bytes, fd);
@@ -1759,6 +1766,7 @@ process_server_paint_rect_shmfd(struct mod *amod, struct stream *s)
             g_file_close(fd);
         }
     }
+end:
     g_free(ldrects);
     g_free(lcrects);
     return rv;
