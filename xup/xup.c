@@ -389,17 +389,22 @@ static int
 rects_in_image(int count, const int16_t *rects, int width, int height)
 {
     int index;
-
+    int rv = 1;
     for (index = 0; index < count; index++)
     {
         if (!rect_in_image(rects[0], rects[1], rects[2], rects[3],
                            width, height))
         {
-            return 0;
+            LOG(LOG_LEVEL_ERROR,
+                "Bad rectangle %d from %d (%d,%d,%d,%d) %dx%d",
+                index, count, rects[0], rects[1], rects[2], rects[3],
+                width, height);
+
+            rv = 0;
         }
         rects += 4;
     }
-    return 1;
+    return rv;
 }
 
 /* Reads a list of 16-bit (x, y, cx, cy) rectangles, returning NULL if
